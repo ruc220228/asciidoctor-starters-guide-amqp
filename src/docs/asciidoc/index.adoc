@@ -1,0 +1,16 @@
+= AMQP Starter's Guide
+:doctype: book
+:toc:
+:sectnums:
+:icons: font
+:source-highlighter: rouge
+:imagesdir: images
+
+== Introduction
+
+Write your content here.
+
+[source,java]
+----
+System.out.println("Hello, AMQP!");
+----
