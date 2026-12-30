@@ -1,0 +1,54 @@
+== Exchanges and routing
+
+The type of an exchange determines how it compares the routing key of a message with its bindings.
+
+[cols="1,3,3"]
+|===
+|Type |A queue receives the message if |Typical use
+
+|Direct |its binding key equals the routing key |Commands for one specific recipient
+|Topic |its binding pattern matches the routing key |Domain events with selective subscribers
+|Fanout |it is bound; the routing key is ignored |Broadcasts, e.g. cache invalidation
+|Headers |the message headers match the binding arguments |Routing on several attributes; rarely needed
+|===
+
+If several bindings match, each matching queue gets the message. A queue with two matching bindings on the same exchange still receives it only once.
+
+=== Topic exchanges
+
+Topic exchanges are a good default for events. Routing keys consist of words separated by dots, usually from general to specific: `+<entity>.<event>.<qualifier>+`. Binding patterns may contain two wildcards:
+
+* `+*+` matches exactly one word.
+* `+#+` matches zero or more words.
+
+.A topic exchange with three subscribers
+[plantuml,topic-routing,svg,pdfwidth=62%]
+....
+left to right direction
+rectangle "Publisher" as pub
+rectangle "orders\n(topic)" as ex <<exchange>>
+queue "inventory" as q1
+queue "notification" as q2
+queue "audit" as q3
+pub --> ex : order.placed.de
+ex --> q1 : order.placed.*
+ex ..> q2 : order.placed.at\n(no match)
+ex --> q3 : order.#
+....
+
+[cols="2,1,1,1"]
+|===
+|Routing key |`+order.placed.*+` |`order.placed.at` |`order.#`
+
+|`order.placed.at` |yes |yes |yes
+|`order.placed.de` |yes |no |yes
+|`order.placed` |no |no |yes
+|`order.placed.at.vienna` |no |no |yes
+|`order.cancelled.at` |no |no |yes
+|===
+
+=== The default exchange
+
+Every virtual host has a direct exchange with an empty name. Each queue is bound to it automatically, with the queue name as the binding key. A call such as `rabbitTemplate.convertAndSend("my-queue", payload)` therefore only _looks_ like it sends to a queue. It publishes to the default exchange with the routing key `my-queue`.
+
+This is convenient for simple work queues, but the publisher has to know the queue name. For events, publish to a named exchange instead. New subscribers can then bind their own queues, and the publisher stays unchanged.

@@ -1,0 +1,47 @@
+== Project setup
+
+=== Running RabbitMQ locally
+
+The `management` image variant adds a web interface that shows exchanges, queues and messages:
+
+[source,yaml]
+.compose.yaml
+----
+include::{project-dir}/compose.yaml[]
+----
+
+After running `docker compose up -d`, the broker accepts AMQP connections on port 5672. The management interface runs at http://localhost:15672. Both ports are only reachable from your own machine because of the `127.0.0.1` prefix.
+
+=== Dependencies
+
+[%unbreakable]
+[source,xml,indent=0]
+.pom.xml
+----
+include::{project-dir}/pom.xml[tag=dependencies]
+----
+
+The first starter brings Spring AMQP and the RabbitMQ Java client. The second one provides the Jackson `JsonMapper` used for message conversion. The versions come from the Spring Boot parent POM.
+
+=== Configuration
+
+[source,yaml,indent=0]
+.application.yml
+----
+spring:
+include::{main-resources}/application.yml[tag=connection]
+----
+
+Based on these properties, Spring Boot auto-configures the following beans:
+
+[cols="2,3"]
+|===
+|Bean |Responsibility
+
+|`CachingConnectionFactory` |Manages the connection and its channels
+|`RabbitTemplate` |Publishes messages, and can also receive them synchronously
+|`AmqpAdmin` |Declares exchanges, queues and bindings on the broker
+|`RabbitListenerContainerFactory` |Creates the containers that run `@RabbitListener` methods
+|===
+
+The connection is opened lazily, the first time it is needed. In an application that only publishes, a wrong password may therefore show up with the first message rather than at startup. In production, supply the credentials through environment variables such as `SPRING_RABBITMQ_PASSWORD`, and enable TLS with `spring.rabbitmq.ssl.*`.

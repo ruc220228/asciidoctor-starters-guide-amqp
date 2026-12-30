@@ -1,0 +1,52 @@
+== Testing and operations
+
+=== Integration tests with Testcontainers
+
+Mocking `RabbitTemplate` shows that a method was called, but not that the bindings, the JSON conversion or the dead-lettering work. These are exactly the parts where mistakes happen, so test them against a real broker:
+
+[source,java]
+.TestcontainersConfig.java
+----
+include::{test-java}/TestcontainersConfig.java[tag=config]
+----
+
+`@ServiceConnection` passes the host, port and credentials of the container to the application, so no test properties are needed. The test class is annotated with `@SpringBootTest` and `@Import(TestcontainersConfig.class)`. One of its tests checks that a duplicate is applied only once:
+
+[%unbreakable]
+[source,java,indent=0]
+.OrderMessagingTests.java
+----
+include::{test-java}/OrderMessagingTests.java[tag=duplicate]
+----
+
+Because processing is asynchronous, the test must wait for the result. Awaitility repeats the assertion until it passes or a timeout is reached, which is faster and more stable than `Thread.sleep`. The `marker` event solves a second problem, namely proving that something did _not_ happen. The queue has a single consumer, so once the marker has been processed, the duplicate before it has been processed too.
+
+=== What to monitor
+
+RabbitMQ shows these values in the management interface and exports them for Prometheus through the `rabbitmq_prometheus` plugin:
+
+[cols="2,4"]
+|===
+|Value |What it tells you
+
+|Ready messages |Waiting for a consumer. If the number grows steadily, the consumers are too slow or not running.
+|Unacknowledged messages |Delivered but not settled. A constantly high number points to slow or blocked listeners.
+|Number of consumers |Zero means that nobody is processing the queue.
+|Dead-letter queue length |Should be zero. Set up an alert for any other value.
+|Memory and disk alarms |While one is active, the broker blocks publishers.
+|===
+
+If the application includes Spring Boot Actuator, it also gets a health indicator for the broker connection.
+
+=== Common pitfalls
+
+[cols="2,3"]
+|===
+|Symptom |Likely cause
+
+|Messages disappear without an error |No matching binding, and `mandatory` is not set
+|`PRECONDITION_FAILED` at startup |The queue or exchange exists with different properties
+|The same error is logged endlessly |A failing message is requeued without a retry limit
+|A service receives only some of the events |Another service consumes from the same queue
+|One instance is busy while others are idle |The prefetch value is too high for slow processing
+|===

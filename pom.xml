@@ -4,13 +4,20 @@
          xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
     <modelVersion>4.0.0</modelVersion>
 
+    <parent>
+        <groupId>org.springframework.boot</groupId>
+        <artifactId>spring-boot-starter-parent</artifactId>
+        <version>4.2.1</version>
+        <relativePath/>
+    </parent>
+
     <groupId>at.spengergasse.ruc220228</groupId>
     <artifactId>asciidoctor-starters-guide-amqp</artifactId>
     <version>1.0.0-SNAPSHOT</version>
-    <packaging>pom</packaging>
+    <packaging>jar</packaging>
 
     <properties>
-        <maven.compiler.release>25</maven.compiler.release>
+        <java.version>25</java.version>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <asciidoctor.maven.plugin.version>3.3.0</asciidoctor.maven.plugin.version>
         <asciidoctorj.version>3.1.0</asciidoctorj.version>
@@ -19,9 +26,45 @@
         <asciidoctorj.diagram.plantuml.version>1.2026.2</asciidoctorj.diagram.plantuml.version>
     </properties>
 
+    <dependencies>
+        <!-- tag::dependencies[] -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-rabbitmq</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-jackson</artifactId>
+        </dependency>
+        <!-- end::dependencies[] -->
+        <dependency>
+            <groupId>org.jspecify</groupId>
+            <artifactId>jspecify</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-rabbitmq-test</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-testcontainers</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.testcontainers</groupId>
+            <artifactId>testcontainers-rabbitmq</artifactId>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+
     <build>
         <defaultGoal>clean process-resources</defaultGoal>
         <plugins>
+            <plugin>
+                <groupId>org.springframework.boot</groupId>
+                <artifactId>spring-boot-maven-plugin</artifactId>
+            </plugin>
             <plugin>
                 <groupId>org.asciidoctor</groupId>
                 <artifactId>asciidoctor-maven-plugin</artifactId>
@@ -64,6 +107,17 @@
                             <sourceDocumentName>index.adoc</sourceDocumentName>
                             <outputDirectory>${project.build.directory}/pdf</outputDirectory>
                             <outputFile>${project.artifactId}.pdf</outputFile>
+                            <attributes>
+                                <project-dir>${project.basedir}</project-dir>
+                                <main-java>${project.basedir}/src/main/java/at/spengergasse/ruc220228/amqpdemo</main-java>
+                                <test-java>${project.basedir}/src/test/java/at/spengergasse/ruc220228/amqpdemo</test-java>
+                                <main-resources>${project.basedir}/src/main/resources</main-resources>
+                                <imagesoutdir>${project.build.directory}/diagrams</imagesoutdir>
+                                <diagram-cachedir>${project.build.directory}/diagram-cache</diagram-cachedir>
+                                <plantuml-config>${project.basedir}/src/docs/theme/plantuml.cfg</plantuml-config>
+                                <pdf-themesdir>${project.basedir}/src/docs/theme</pdf-themesdir>
+                                <pdf-theme>guide</pdf-theme>
+                            </attributes>
                             <logHandler>
                                 <failIf>
                                     <severity>WARN</severity>

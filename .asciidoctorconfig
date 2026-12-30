@@ -1,0 +1,7 @@
+// Attributes for the IntelliJ AsciiDoc preview. Keep in sync with the
+// attributes of the asciidoctor-maven-plugin in pom.xml.
+:project-dir: {asciidoctorconfigdir}
+:main-java: {project-dir}/src/main/java/at/spengergasse/ruc220228/amqpdemo
+:test-java: {project-dir}/src/test/java/at/spengergasse/ruc220228/amqpdemo
+:main-resources: {project-dir}/src/main/resources
+:plantuml-config: {project-dir}/src/docs/theme/plantuml.cfg

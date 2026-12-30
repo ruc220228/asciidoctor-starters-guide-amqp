@@ -1,16 +1,29 @@
-= AMQP Starter's Guide
+= AMQP Starter's Guide: Messaging with RabbitMQ and Spring Boot
+include::author.adoc[opts=optional]
 :doctype: book
 :toc:
+:toclevels: 2
 :sectnums:
 :icons: font
 :source-highlighter: rouge
 :imagesdir: images
+:table-caption!:
+:figure-caption: Figure
 
-== Introduction
+include::chapters/01-introduction.adoc[]
 
-Write your content here.
+<<<
 
-[source,java]
-----
-System.out.println("Hello, AMQP!");
-----
+include::chapters/02-amqp-model.adoc[]
+
+include::chapters/03-routing.adoc[]
+
+include::chapters/04-setup.adoc[]
+
+include::chapters/05-publish-consume.adoc[]
+
+include::chapters/06-reliability.adoc[]
+
+include::chapters/07-testing-operations.adoc[]
+
+include::chapters/08-summary.adoc[]

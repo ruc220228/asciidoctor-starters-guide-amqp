@@ -1,0 +1,142 @@
+[[reliability]]
+== Reliability
+
+A message can be lost on the way to the broker, inside the broker, or on the way to the consumer. Each section has its own protection, and a gap in one is not covered by the others.
+
+.Two independent acknowledgements
+[plantuml,confirm-ack,svg,pdfwidth=52%]
+....
+hide footbox
+participant Publisher as P
+participant "RabbitMQ" as B
+participant Consumer as C
+P -> B : publish (persistent)
+B -> B : route and store
+B --> P : publisher confirm
+B -> C : deliver
+C --> B : consumer ack (after processing)
+....
+
+The publisher confirm says that the _broker_ has taken responsibility for the message. It says nothing about whether a consumer has processed it.
+
+=== Surviving a broker failure
+
+For a message to survive a restart, the queue must be durable and the message persistent. Spring's defaults cover both. This does not help if the node's disk is lost or the node is unavailable for a longer time. For that, messages have to be replicated.
+
+_Quorum queues_ do this: they replicate their content across several cluster nodes using the Raft consensus algorithm. They keep working as long as a majority of the replicas is available, so they need at least three nodes to tolerate the loss of one. Mirrored classic queues, the older alternative, were removed in RabbitMQ 4.0. Use quorum queues for data you cannot afford to lose, and classic queues for temporary or easily reproducible data. On a single development node, a quorum queue works as well, just without redundancy.
+
+[[publisher-confirms]]
+=== Publisher confirms and returns
+
+Without further configuration, publishing is fire-and-forget. These settings, located under `spring.rabbitmq`, turn on feedback:
+
+[%unbreakable]
+[source,yaml,indent=0]
+.application.yml
+----
+include::{main-resources}/application.yml[tag=publisher]
+----
+
+*Confirms* report whether the broker accepted the message. For a quorum queue, the positive confirm is sent once a majority of replicas has stored it. *Returns* cover a case that is easy to miss: a message that matches no queue is confirmed _positively_, because the exchange handled it correctly by dropping it. With `mandatory`, the broker first sends the message back, followed by the confirm. The publisher checks both:
+
+[%unbreakable]
+[source,java,indent=0]
+.OrderEventPublisher.java
+----
+include::{main-java}/OrderEventPublisher.java[tag=verify]
+----
+
+If the future completes exceptionally or not at all within a reasonable time, the event has to be published again. Waiting for each confirm separately is slow, so for larger volumes, publish a batch and then wait for all futures together.
+
+=== Consumer acknowledgements
+
+The broker deletes a message only after the consumer has acknowledged it. If the connection breaks before that, the message is delivered again. Spring supports three modes:
+
+[cols="1,4"]
+|===
+|Mode |Behavior
+
+|`auto` |The container acknowledges after the listener method returns and rejects on an exception. This is the default and suitable for most cases.
+|`manual` |The listener method acknowledges through the `Channel`. Only needed for special cases such as asynchronous processing.
+|`none` |The broker treats a message as acknowledged as soon as it is sent. Messages are lost if the consumer crashes.
+|===
+
+For quorum queues, a consumer must also acknowledge within a time limit of 30 minutes by default. After that, the message returns to the queue. Split up long-running jobs or raise the limit for the queue.
+
+=== Retries
+
+By default, Spring puts a message back into the queue if the listener throws an exception. It is then redelivered immediately. If the cause is permanent, such as invalid data, this creates a loop that consumes CPU and fills the logs. Quorum queues stop it after 20 redeliveries by default, classic queues never do.
+
+It is better to retry a few times with increasing delays and then give up:
+
+[%unbreakable]
+[source,yaml,indent=0]
+.application.yml
+----
+include::{main-resources}/application.yml[tag=listener]
+----
+
+This results in up to four attempts: the first one and three retries, after 0.5, 1 and 2 seconds. If the last one fails, the message is rejected without being requeued. The setting `default-requeue-rejected` applies the same rule to failures that are not handled by the retry mechanism.
+
+Retrying only makes sense for temporary problems. For exceptions that will occur again every time, it can be switched off:
+
+[%unbreakable]
+[source,java,indent=0]
+.MessagingConfig.java
+----
+include::{main-java}/MessagingConfig.java[tag=retry-customizer]
+----
+
+These retries happen inside the application, and the consumer thread is blocked while it waits. Keep the delays in the range of seconds. For longer ones, let the broker do the waiting: since RabbitMQ 4.3, quorum queues support delayed retries through the `x-delayed-retry-*` queue arguments.
+
+=== Dead-letter queues
+
+A rejected message is discarded unless its queue has a _dead-letter exchange_ (DLX). In that case, the broker publishes the message there. This happens when a message is rejected without requeueing, when its time to live expires, when the queue exceeds its length limit, or when a quorum queue reaches its delivery limit.
+
+.Handling of a failed message
+[plantuml,retry-dlq,svg,pdfwidth=50%]
+....
+hide footbox
+participant "Queue" as Q
+participant "Listener\ncontainer" as L
+participant "orders.dlx" as X
+participant "orders.dead-letter" as D
+Q -> L : deliver
+L -> L : first attempt fails
+loop 3x
+  L -> L : wait and retry
+end
+L --> Q : reject (requeue = false)
+Q -> X : publish
+X -> D : route
+....
+
+The queues already refer to the exchange through `deadLetterExchange(...)`. What is missing is the exchange itself and a queue behind it:
+
+[%unbreakable]
+[source,java,indent=0]
+.MessagingConfig.java
+----
+include::{main-java}/MessagingConfig.java[tag=dead-letter]
+----
+
+The broker adds an `x-death` header that contains the original queue, the reason and the time. Since all dead letters end up in one queue here, this header shows where a message came from. Somebody has to look at them: monitor the length of the dead-letter queue, and decide how messages are corrected and published again.
+
+Two details matter in production:
+
+* The RabbitMQ documentation recommends configuring the DLX through a _policy_ on the broker instead of queue arguments. A policy can be changed at any time, whereas changed arguments require the queue to be recreated. The sample uses arguments because they keep the whole setup in code.
+* By default, dead-lettering is not protected by confirms, so a message can be lost if the target queue is unavailable. Quorum queues can prevent this with `x-dead-letter-strategy` set to `at-least-once`, which also requires `x-overflow` to be `reject-publish`.
+
+=== Idempotent consumers
+
+Confirms and acknowledgements together result in _at-least-once_ delivery. If a consumer finishes its work but crashes before the acknowledgement arrives, the message is delivered again. A publisher that repeats a message after a timeout also creates a duplicate. Consumers must therefore be able to handle the same message twice:
+
+[source,java]
+.InventoryService.java
+----
+include::{main-java}/InventoryService.java[tag=inventory-service]
+----
+
+The in-memory set keeps the example short, but it is lost on a restart and not shared between instances. In a real service, store the event ID in a table with a unique constraint, _in the same database transaction_ as the business change. Then either both are saved or neither is.
+
+Some operations are idempotent by nature and need no such table. Setting a status to `SHIPPED` twice has the same result as setting it once, unlike decreasing a counter.

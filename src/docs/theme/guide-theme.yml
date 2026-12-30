@@ -1,0 +1,43 @@
+extends: "default"
+base:
+  text_align: "left"
+  font_size: 10
+  line_height: 1.17
+heading:
+  h2_font_size: 20
+  h3_font_size: 14
+  margin_bottom: 8
+  chapter:
+    break_before: "auto"
+block:
+  margin_bottom: 9
+code:
+  font_size: 8
+  line_height: 1.25
+  padding: 7
+image:
+  caption:
+    margin_inside: 2
+list:
+  item_spacing: 4
+table:
+  font_size: 9
+footer:
+  recto:
+    left:
+      content: "{chapter-title}"
+    right:
+      content: "{page-number}"
+  verso:
+    left:
+      content: "{page-number}"
+    right:
+      content: "{chapter-title}"
+page:
+  margin:
+    - "0.55in"
+    - "0.67in"
+    - "0.7in"
+    - "0.67in"
+prose:
+  margin_bottom: 9

@@ -1,0 +1,28 @@
+spring:
+  application:
+    name: "amqp-demo"
+  # tag::connection[]
+  rabbitmq:
+    host: "localhost"
+    port: 5672
+    username: "demo"
+    password: "demo"
+    # end::connection[]
+    # tag::publisher[]
+    publisher-confirm-type: "correlated"
+    publisher-returns: true
+    template:
+      mandatory: true
+    # end::publisher[]
+    # tag::listener[]
+    listener:
+      simple:
+        prefetch: 50
+        default-requeue-rejected: false
+        retry:
+          enabled: true
+          max-retries: 3
+          initial-interval: "500ms"
+          multiplier: 2
+          max-interval: "5s"
+    # end::listener[]

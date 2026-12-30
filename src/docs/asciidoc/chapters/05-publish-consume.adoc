@@ -1,0 +1,114 @@
+== Publishing and consuming
+
+The sample application uses one topic exchange and one queue per consumer. Messages that cannot be processed go to a dead-letter queue, which is covered in <<reliability>>.
+
+.Topology of the sample application
+[plantuml,sample-topology,svg,pdfwidth=100%]
+....
+left to right direction
+rectangle "OrderEvent\nPublisher" as pub
+rectangle "orders\n(topic)" as ex <<exchange>>
+queue "inventory.order-placed" as q1
+queue "notification.order-placed" as q2
+rectangle "Inventory\nListener" as c1
+rectangle "Notification\nListener" as c2
+rectangle "orders.dlx\n(fanout)" as dlx <<exchange>>
+queue "orders.dead-letter" as dlq
+pub --> ex
+ex --> q1 : order.placed.*
+ex --> q2 : order.placed.at
+q1 --> c1
+q2 --> c2
+q1 ..> dlx : rejected
+q2 ..> dlx : rejected
+dlx --> dlq
+....
+
+=== Declaring the topology
+
+Exchanges, queues and bindings can be defined as Spring beans. `AmqpAdmin` declares all of them when the first connection is opened:
+
+[%unbreakable]
+[source,java,indent=0]
+.MessagingConfig.java
+----
+include::{main-java}/MessagingConfig.java[tag=topology]
+----
+
+Declarations are idempotent: if an entity already exists with the same properties, nothing happens. If the properties differ, the broker refuses the declaration with `PRECONDITION_FAILED`. Spring does not migrate anything, so changing the type or arguments of an existing queue means deleting it or creating one under a new name.
+
+It is a useful convention that the publishing service owns the exchange and each consuming service owns its queue and binding. In the sample, both sides are in one application for simplicity.
+
+=== Converting messages to JSON
+
+Events are plain records:
+
+[source,java]
+.OrderPlaced.java
+----
+include::{main-java}/OrderPlaced.java[tag=event]
+----
+
+By default, `RabbitTemplate` only handles strings, byte arrays and `Serializable` objects. Java serialization ties both sides to the same classes and is a security risk with untrusted input, so use JSON instead. A single converter bean is enough, because Spring Boot applies it to the template and to all listeners:
+
+[%unbreakable]
+[source,java,indent=0]
+.MessagingConfig.java
+----
+include::{main-java}/MessagingConfig.java[tag=converter]
+----
+
+The converter also writes the class name of the payload into a `+__TypeId__+` header. Listeners normally ignore it and use the type of their method parameter. Consumers can therefore have their own version of `OrderPlaced`, in their own package and with only the fields they need. The contract between the services is the JSON, not the Java class.
+
+=== Publishing events
+
+`RabbitTemplate` is injected through the constructor. The publishing method sets the routing key and a message ID:
+
+[%unbreakable]
+[source,java,indent=0]
+.OrderEventPublisher.java
+----
+include::{main-java}/OrderEventPublisher.java[tag=publisher]
+----
+<1> The event ID also becomes the message ID, so that a message can be traced in logs and in the management interface.
+<2> `convertAndSend` returns as soon as the message has been written to the channel. At this point, it is not yet known whether the broker accepted it.
+<3> The returned future completes when the broker has confirmed the message. <<publisher-confirms>> shows the `verify` method.
+
+[WARNING]
+.Publishing is not part of your database transaction
+====
+If a service saves an order and then publishes an event, a crash between the two steps loses the event. Publishing first has the opposite problem: the event may describe an order that was rolled back. If this matters, use the _transactional outbox_ pattern. The event is written to a table in the same transaction as the order, and a separate process publishes it from there.
+====
+
+=== Consuming events
+
+A listener is a method on a Spring bean:
+
+[%unbreakable]
+[source,java,indent=0]
+.InventoryListener.java
+----
+include::{main-java}/InventoryListener.java[tag=listener]
+----
+
+Spring starts a listener container for the method. The container subscribes to the queue, converts each message, calls the method and then settles the message: it acknowledges it if the method returns normally and rejects it if the method throws an exception. Keep the listener thin and put the business logic in a service, as you would with a REST controller.
+
+Metadata can be injected with `@Header`, and the concurrency can be set per listener:
+
+[%unbreakable]
+[source,java,indent=0]
+.NotificationListener.java
+----
+include::{main-java}/NotificationListener.java[tag=listener]
+----
+
+=== Concurrency and prefetch
+
+Two settings control the throughput of a listener:
+
+[horizontal]
+Concurrency:: The number of consumers, each with its own thread. The default is one. `"2-4"` starts two and adds up to two more under load.
+
+Prefetch:: The number of unacknowledged messages that the broker sends to a consumer in advance. Spring's default is 250. A high value keeps fast consumers busy. For slow processing, a low value is better, because prefetched messages wait in the memory of one instance while other instances may be idle.
+
+Ordering is only predictable with a single consumer. As soon as several consumers read from a queue, or a message is redelivered, a later message can overtake an earlier one. If the order matters, the _single active consumer_ option (`QueueBuilder.singleActiveConsumer()`) lets only one consumer at a time receive messages, while the others stand by.

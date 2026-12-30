@@ -1,0 +1,2 @@
+// Rename this file to 'author.adoc' so it gets picked up by the build
+Firstname Lastname

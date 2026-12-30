@@ -1,0 +1,27 @@
+== Introduction
+
+When one Spring Boot service calls another over HTTP, the two are coupled in time. The caller waits for the response, and if the callee is down, the call fails. That is the right trade-off for a query whose result the caller needs immediately. It fits less well when a service only announces that something happened, such as "an order was placed", and other services react to it.
+
+With a message broker in between, the sender hands over a message and continues. The broker stores the message until a consumer has processed it. This has three practical effects:
+
+* *Availability is decoupled.* Orders can still be accepted while the inventory service is being redeployed. Its messages wait in a queue.
+* *Load is buffered.* A burst of messages makes the queue longer instead of overloading the consumer, which keeps working at its own pace.
+* *Consumers can be added independently.* A new service binds its own queue, and the publisher does not change.
+
+However, these benefits have a price. Data becomes eventually consistent, messages can arrive more than once or out of order, and the broker is one more system to operate. If the caller cannot continue without the answer, a synchronous call is usually simpler.
+
+=== Scope of this guide
+
+This guide covers the AMQP 0-9-1 model, its implementation in RabbitMQ, and how to use it from Spring Boot. It assumes that you are familiar with dependency injection, auto-configuration and `application.yml`, but not messaging.
+
+The examples come from a small application in which an order service publishes an `OrderPlaced` event. An inventory consumer reserves stock for every order, and a notification consumer informs customers in Austria. The complete source code is in the same repository as this document. The versions used are:
+
+[cols="2,1,3"]
+|===
+|Component |Version |Role
+
+|RabbitMQ |4.4 |Message broker
+|Spring Boot |4.2.1 |Application framework
+|Spring AMQP |4.2.1 |`RabbitTemplate`, `@RabbitListener`; managed by Spring Boot
+|Java |25 |Language level of the examples
+|===

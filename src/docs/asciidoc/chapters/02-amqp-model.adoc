@@ -1,0 +1,66 @@
+== The AMQP model
+
+AMQP 0-9-1 (Advanced Message Queuing Protocol) is a binary protocol on top of TCP. Besides the wire format, it defines a model of the broker: which entities exist and how a message moves between them. Clients create these entities themselves through the protocol.
+
+=== Broker architecture
+
+The most important rule is that publishers never send to a queue directly. They publish to an exchange, which decides which queues receive the message.
+
+.Path of a message through the broker
+[plantuml,broker-architecture,svg,pdfwidth=88%]
+....
+left to right direction
+rectangle "Order service\n(publisher)" as pub
+rectangle "RabbitMQ broker" {
+  rectangle "Virtual host /" {
+    rectangle "Exchange\norders" as ex <<exchange>>
+    queue "Queue\ninventory" as q1
+    queue "Queue\nnotification" as q2
+  }
+}
+rectangle "Inventory\nconsumer" as c1
+rectangle "Notification\nconsumer" as c2
+pub --> ex : publish
+ex --> q1 : binding
+ex --> q2 : binding
+q1 --> c1 : deliver
+q2 --> c2 : deliver
+....
+
+[horizontal]
+Exchange:: Receives messages and routes them. An exchange does not store anything. If no queue matches, the message is dropped unless the publisher asks to get it back.
+
+Queue:: Stores messages until they are consumed. If several consumers read from the same queue, each message goes to _one_ of them. This is how a service is scaled horizontally.
+
+Binding:: A rule that connects an exchange to a queue, usually with a binding key that the exchange compares with the message's routing key.
+
+Virtual host:: A namespace with its own exchanges, queues and permissions. It separates applications or environments on one broker.
+
+It follows that each _service_ that should see every event needs its own queue, while the _instances_ of one service share a queue. If two different services share a queue by mistake, each of them sees only part of the messages.
+
+=== Connections and channels
+
+A client opens a long-lived TCP connection and multiplexes lightweight _channels_ over it. Almost every operation, such as publishing, consuming or acknowledging, happens on a channel. Opening a connection per message is a mistake, because each one requires a TCP and an AMQP handshake.
+
+In Spring, `CachingConnectionFactory` takes care of this. By default, it shares one connection and caches channels, so application code rarely deals with either.
+
+=== Anatomy of a message
+
+A message has a body, which is an opaque byte array to the broker, and metadata:
+
+[cols="1,3"]
+|===
+|Element |Purpose
+
+|Routing key |String that the exchange evaluates, e.g. `order.placed.at`. It is passed when publishing.
+|`content_type` |Media type of the body, e.g. `application/json`. Message converters rely on it.
+|`delivery_mode` |`2` marks the message as persistent. This is the default in Spring AMQP.
+|`message_id` |Identifier chosen by the application, useful for detecting duplicates.
+|`correlation_id`, `reply_to` |Link a reply to its request when RPC is built on top of messaging.
+|`expiration` |Time to live of this message in milliseconds.
+|`headers` |Free-form key-value pairs, e.g. for tracing or versioning.
+|===
+
+=== AMQP 0-9-1 and AMQP 1.0
+
+Despite the similar names, these are two different protocols. AMQP 1.0 standardizes how messages are transferred between peers, but not exchanges, queues or bindings. RabbitMQ has supported it as a core protocol since version 4.0, next to 0-9-1, which remains supported. This guide uses 0-9-1 because the routing model is part of the protocol and most existing Spring applications are built on it. The concepts in the next chapters apply to RabbitMQ with either protocol.

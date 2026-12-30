@@ -1,0 +1,19 @@
+== Summary
+
+Publishers send messages to exchanges, bindings determine which queues receive them, and each queue belongs to one consuming service. Spring Boot reduces the code for this to a few beans, `RabbitTemplate` and `@RabbitListener`. Most of the design work goes into handling failures. Before an application goes live, check the following:
+
+* Important data is in quorum queues on a cluster of at least three nodes.
+* Publishers use confirms and returns, and react when one of them reports a problem.
+* Retries are limited, and permanent errors are not retried.
+* Every queue has a dead-letter exchange, and the dead-letter queue is monitored.
+* Consumers can process the same message twice without harm.
+* Integration tests run against a real broker.
+
+=== Further reading
+
+* AMQP 0-9-1 model: https://www.rabbitmq.com/tutorials/amqp-concepts
+* Quorum queues: https://www.rabbitmq.com/docs/quorum-queues
+* Confirms and acknowledgements: https://www.rabbitmq.com/docs/confirms
+* Dead-letter exchanges: https://www.rabbitmq.com/docs/dlx
+* Spring AMQP reference: https://docs.spring.io/spring-amqp/reference/
+* Messaging with Spring Boot: https://docs.spring.io/spring-boot/reference/messaging/amqp.html
